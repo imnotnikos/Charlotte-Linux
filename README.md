@@ -81,6 +81,7 @@ did, and what happened. Leave out private addresses, names and passwords.
 | Ctrl+H | History |
 | Ctrl+J / Ctrl+P | Downloads / print |
 | Shift+Esc | Browser task manager |
+| F12 or Ctrl+Shift+I | Inspect the page |
 | F9 | Wiki Mode |
 | F11 | Full screen |
 

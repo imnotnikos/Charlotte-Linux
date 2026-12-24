@@ -20,6 +20,7 @@ for line in sys.stdin:
             box = [p['X'], p['Y'], p['X'] + p['WIDTH'], p['Y'] + p['HEIGHT']]
             say({'title': x('getwindowname', h)[0], 'window': box, 'client': box, 'zoomed': 'MAXIMIZED_VERT' in state, 'iconic': 'HIDDEN' in state, 'dpi': 96, 'work': [0, 0, w, t], 'screen': [w, t]})
         elif a[0] == 'titles': say({'titles': [x('getwindowname', h)[0] for h in named('.')]})
+        elif a[0] == 'last': x('key', 'Up'); time.sleep(.2); x('key', 'Return'); say({'ok': 1})
         elif a[0] == 'move': h = main(); x('windowmove', h, a[1], a[2]); x('windowsize', h, a[3], a[4]); say({'ok': 1})
         elif a[0] == 'kill': app.kill(); say({'ok': 1})
         elif a[0] == 'restore': h = main(); x('windowmap', h); x('windowactivate', h); say({'ok': 1})

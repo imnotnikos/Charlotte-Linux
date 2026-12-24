@@ -523,6 +523,11 @@ impl View {
 
     /// Makes a PDF of the page and opens it in the system's viewer, which can print it.
     // shortcut: CEF has no print dialog of its own on Linux, use GTK's once people miss printing in one step.
+    pub fn inspect(&self, proxy: &Proxy) -> AnyResult {
+        inspect(&self.host()?, proxy, None);
+        Ok(())
+    }
+
     pub fn print(&self) -> AnyResult {
         let folder = std::env::temp_dir().join(format!("charlotte-print-{}", std::process::id()));
         match fs::DirBuilder::new().mode(0o700).create(&folder) {
@@ -1399,6 +1404,13 @@ const OPEN_LINK: i32 = 26_500;
 const SAVE_LINK: i32 = 26_501;
 const SAVE_IMAGE: i32 = 26_502;
 const COPY_LINK: i32 = 26_503;
+const INSPECT: i32 = 26_504;
+
+/// Opens the engine's own developer tools in a window of their own, at this place of the page if there is one.
+fn inspect(host: &BrowserHost, proxy: &Proxy, at: Option<&Point>) {
+    let mut client = PageClient::new(Who::Popup, proxy.clone(), Arc::default());
+    host.show_dev_tools(None, Some(&mut client), None, at);
+}
 
 wrap_context_menu_handler! {
     struct PageMenu {
@@ -1426,6 +1438,8 @@ wrap_context_menu_handler! {
             if params.has_image_contents() == 1 {
                 entries.push((SAVE_IMAGE, "Save image as..."));
             }
+            model.add_separator();
+            model.add_item(INSPECT, Some(&"Inspect element".into()));
             if entries.is_empty() {
                 return;
             }
@@ -1447,6 +1461,10 @@ wrap_context_menu_handler! {
             match command_id {
                 OPEN_LINK => send(&self.proxy, Msg::Link(tab, link.to_string())),
                 COPY_LINK => copy(browser, &link.to_string()),
+                INSPECT => {
+                    let at = Point { x: params.xcoord(), y: params.ycoord() };
+                    browser.host().into_iter().for_each(|host| inspect(&host, &self.proxy, Some(&at)));
+                }
                 SAVE_LINK => browser.host().into_iter().for_each(|host| host.start_download(Some(&link))),
                 SAVE_IMAGE => {
                     let image = CefString::from(&params.source_url());
@@ -1476,9 +1494,16 @@ wrap_display_handler! {
     }
 
     impl DisplayHandler {
-        fn on_title_change(&self, _browser: Option<&mut Engine>, title: Option<&CefString>) {
-            if let Who::Tab(id) = self.who {
-                send(&self.proxy, Msg::Title(id, text(title)));
+        fn on_title_change(&self, browser: Option<&mut Engine>, title: Option<&CefString>) {
+            match self.who {
+                Who::Tab(id) => send(&self.proxy, Msg::Title(id, text(title))),
+                // The engine makes these windows, but doesn't name them.
+                Who::Popup => {
+                    if let Some(window) = browser_view_get_for_browser(browser).and_then(|view| view.window()) {
+                        window.set_title(title);
+                    }
+                }
+                _ => {}
             }
         }
         fn on_address_change(&self, _browser: Option<&mut Engine>, frame: Option<&mut Frame>, _url: Option<&CefString>) {
@@ -1627,6 +1652,13 @@ wrap_focus_handler! {
     }
 }
 
+/// Whether Ctrl, Shift and Alt are held, and the key that goes down with them.
+fn pressed(event: Option<&KeyEvent>) -> Option<(bool, bool, bool, u32)> {
+    let event = event.filter(|event| event.type_ == KeyEventType::RAWKEYDOWN)?;
+    let held = |bit: u32| event.modifiers & 1 << bit != 0;
+    Some((held(2), held(1), held(3), event.windows_key_code as u32))
+}
+
 wrap_keyboard_handler! {
     struct PageKeys {
         who: Who,
@@ -1644,10 +1676,7 @@ wrap_keyboard_handler! {
             const PLUS: [u32; 2] = [0xBB, 0x6B];
             const MINUS: [u32; 2] = [0xBD, 0x6D];
             const ZERO: [u32; 2] = [0x30, 0x60];
-            const F12: u32 = 0x7B;
-            let Some(event) = event.filter(|event| event.type_ == KeyEventType::RAWKEYDOWN) else { return 0 };
-            let (key, held) = (event.windows_key_code as u32, |bit: u32| event.modifiers & 1 << bit != 0);
-            let (shift, ctrl, alt) = (held(1), held(2), held(3));
+            let Some((ctrl, shift, alt, key)) = pressed(event) else { return 0 };
             if let Some(msg) = shortcut(ctrl, shift, alt, key) {
                 send(&self.proxy, msg);
                 return 1;
@@ -1659,10 +1688,7 @@ wrap_keyboard_handler! {
                 (true, false, key) if PLUS.contains(&key) => zoom("in"),
                 (true, false, key) if MINUS.contains(&key) => zoom("out"),
                 (true, false, key) if ZERO.contains(&key) => host.set_zoom_level(0.0),
-                (false, false, F12) | (true, false, 0x49) if key == F12 || shift => {
-                    let mut client = PageClient::new(Who::Popup, self.proxy.clone(), Arc::default());
-                    host.show_dev_tools(None, Some(&mut client), None, None);
-                }
+                (true, false, 0x43) if shift => inspect(&host, &self.proxy, None), // C
                 _ => return 0,
             }
             1
@@ -1964,6 +1990,14 @@ wrap_window_delegate! {
         }
         fn on_window_bounds_changed(&self, _window: Option<&mut Shell>, _new_bounds: Option<&Rect>) {
             post(self.id, Event::Resized, Duration::ZERO);
+        }
+        /// Keys that no page gets, because a click beside the tabs takes the keyboard away from all of them.
+        fn on_key_event(&self, _window: Option<&mut Shell>, event: Option<&KeyEvent>) -> std::os::raw::c_int {
+            let Some(msg) = pressed(event).and_then(|(ctrl, shift, alt, key)| shortcut(ctrl, shift, alt, key)) else {
+                return 0;
+            };
+            send(&Proxy(self.id), msg);
+            1
         }
         fn on_window_activation_changed(&self, _window: Option<&mut Shell>, active: std::os::raw::c_int) {
             post(self.id, Event::Active(active == 1), Duration::ZERO);

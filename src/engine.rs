@@ -170,6 +170,11 @@ impl View {
     pub fn print(&self) -> AnyResult {
         Ok(self.0.print()?)
     }
+
+    /// Opens the engine's own developer tools, in a window of their own.
+    pub fn inspect(&self, _proxy: &Proxy) -> AnyResult {
+        unsafe { Ok(self.core().OpenDevToolsWindow()?) }
+    }
 }
 
 fn bounds(area: Area) -> Rect {
@@ -367,6 +372,7 @@ pub fn open_page(browser: &Browser, id: u32, area: Area, page: &Rc<shield::Page>
         .with_bounds(bounds(area))
         .with_visible(false)
         .with_hotkeys_zoom(true)
+        .with_devtools(true) // Only for sites. The browser's own pages can control it.
         .with_document_title_changed_handler(move |title| send(&titles, Msg::Title(id, title)))
         .with_on_page_load_handler(move |event, _| {
             send(&loads, Msg::Loading(id, matches!(event, PageLoadEvent::Started)))

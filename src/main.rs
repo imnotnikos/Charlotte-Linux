@@ -1832,6 +1832,8 @@ impl Browser {
             }
             "print" if !tab.home => page.map_or(Ok(()), View::print)?,
 
+            "inspect" if !tab.home => page.map_or(Ok(()), |page| page.inspect(&self.proxy))?,
+
             "tasks" => engine::open_tasks(self)?,
 
             // Window
@@ -2259,6 +2261,7 @@ impl Browser {
                     .enabled(web),
                 Item::line(),
                 Item::new("tasks", "Browser task manager", "tasks").keys("Shift+Esc"),
+                Item::new("code", "Inspect page", "inspect").keys("F12").enabled(web),
                 Item::new("gear", "Settings", "show settings"),
             ],
         })
@@ -2317,6 +2320,7 @@ fn shortcut(ctrl: bool, shift: bool, alt: bool, key: u32) -> Option<Msg> {
     const F6: u32 = 0x75;
     const F9: u32 = 0x78;
     const F11: u32 = 0x7A;
+    const F12: u32 = 0x7B;
     let run = |command: &str| Msg::Command(Ui::Toolbar, command.into());
     Some(match (ctrl, shift, alt, key) {
         (true, false, false, 0x54) => Msg::NewTab("about:blank".into()), // T
@@ -2332,12 +2336,13 @@ fn shortcut(ctrl: bool, shift: bool, alt: bool, key: u32) -> Option<Msg> {
         (false, true, false, ESCAPE) => run("tasks"),
         (false, false, false, F9) => run("wiki"),
         (false, false, false, F11) => run("fullscreen"),
-        (true, true, false, 0x42) => run("toggleBar"), // B
-        (true, true, false, 0x4F) => run("manage"),    // O
-        (true, false, false, 0x52) | (false, false, false, F5) => Msg::Reload, // R
-        (true, true, false, 0x54) => run("reopen"),    // T
-        (true, true, false, 0x4B) => run("duplicate"), // K
-        (true, true, false, 0x57) => run("quit"),      // W
+        (false, false, false, F12) | (true, true, false, 0x49) => run("inspect"), // I
+        (true, true, false, 0x42) => run("toggleBar"),                            // B
+        (true, true, false, 0x4F) => run("manage"),                               // O
+        (true, false, false, 0x52) | (false, false, false, F5) => Msg::Reload,    // R
+        (true, true, false, 0x54) => run("reopen"),                               // T
+        (true, true, false, 0x4B) => run("duplicate"),                            // K
+        (true, true, false, 0x57) => run("quit"),                                 // W
         (true, true, false, DELETE) => run("show settings/privacy"),
         (true, false, false, F4) => Msg::CloseActive,
         (false, false, false, F6) | (false, false, true, 0x44) => Msg::FocusAddress, // D

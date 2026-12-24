@@ -541,6 +541,15 @@ try {
   await keep('30'); check('after a month', !visits().includes('https://year.example/') && visits().includes('https://days.example/'), visits());
   await keep('3'); check('after three days', !visits().includes('https://days.example/') && visits().length > 0, visits());
   await keep('close'); check('not before closing', visits().length > 0);
+  // --- inspect
+  const inspected = await nav('/inspected'), tools = async () => (await ask('titles')).titles?.find(t => /DevTools/.test(t));
+  // The chosen line of its Elements panel, which is deep inside its own elements.
+  const chosen = async () => { const t = (await (await list('127.0.0.1').catch(() => list('[::1]'))).json()).find(t => t.url.startsWith('devtools://')); return t && new Page(t).js(`(function find(root) { for (const e of root.querySelectorAll('*')) { if (e.matches('.elements-disclosure li.selected')) return e.innerText.replaceAll('\u200b', ''); const inside = e.shadowRoot && find(e.shadowRoot); if (inside) return inside; } })(document)`); };
+  await inspected.drawn(); await inspected.drawn(); for (const type of ['mousePressed', 'mouseReleased']) await inspected.cmd('Input.dispatchMouseEvent', { type, x: 50, y: 85, button: 'right', clickCount: 1 });
+  await sleep(1000); await until(async () => (await ask('last')).ok);
+  check('Inspect in the menu of a page opens the developer tools', await until(tools), await ask('titles'));
+  check('and shows what was clicked', await until(async () => (await chosen())?.includes('id="p"'), 15000), await chosen());
+  await send('new'); await sleep(500); check('the Home Tab has nothing to inspect', !(await (await click('more'), menu())).includes('Inspect page') || await ui.js(`[...document.querySelectorAll('.menu button.item')].find(b => b.textContent.includes('Inspect page')).disabled`)); await ui.js('closeMenu()'); await closed(); await send('close ' + await ui.js('state.active')); await sleep(500);
   await send('quit'); await until(() => exited, 5000); check('history goes when Charlotte closes', !visits().length, visits());
   } else if (half === 1) {
   // --- design
@@ -583,7 +592,7 @@ try {
   await click('list'); const open1 = await menu(); check('tab list menu', String(open1) === 'Page /one', open1);
   await ui.js('closeMenu()'); check('closed menu gives the page its space back', await closed());
   await click('more'); const more = await menu();
-  check('main menu', more?.length === 15 && more.includes('New private window') && more.includes('Browser task manager') && more.includes('Split screen') && more.includes('Find on page'), more);
+  check('main menu', more?.length === 16 && more.includes('Inspect page') && more.includes('New private window') && more.includes('Browser task manager') && more.includes('Split screen') && more.includes('Find on page'), more);
   const fit = await until(async () => { const m = await ui.js(`(() => { const b = document.querySelector('.menu').getBoundingClientRect(); return { left: b.left, right: innerWidth - b.right, top: b.top, bottom: innerHeight - b.bottom, height: innerHeight } })()`); return m.height > 200 && m; });
   check('menu stays inside the window', fit && fit.left > 0 && fit.right >= 6 && fit.top > 70 && fit.bottom >= 6, fit);
   if (process.env.SHOTS) { await sleep(500); console.log('INFO shot', await ask('shot ' + path.join(process.env.SHOTS, 'menu.png').replaceAll('\\', '/'))); }

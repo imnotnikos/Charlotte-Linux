@@ -112,6 +112,24 @@ done
 [ "$sandboxed" -ge 3 ] || fail "only $sandboxed processes have a sandbox"
 echo "ok: $sandboxed processes in the sandbox"
 
+tools() { # tools <keys>: opens the developer tools and closes them like a user.
+    xdotool key "$1"
+    for _ in $(seq 40); do box=$(xdotool search --onlyvisible --name DevTools 2>/dev/null | head -1) && [ -n "$box" ] && break; sleep 0.25; done
+    [ -n "$box" ] || fail "$1 doesn't open the developer tools $2"
+    echo "ok: $1 opens the developer tools $2, $(xdotool getwindowgeometry "$box" | tail -1)"
+    [ "${3:-}" = stay ] && return
+    sleep 1.5; xdotool windowactivate --sync "$box" key alt+F4
+    for _ in $(seq 40); do xdotool search --onlyvisible --name DevTools >/dev/null 2>&1 || break; sleep 0.25; done
+    if xdotool search --onlyvisible --name DevTools >/dev/null 2>&1; then fail "the developer tools don't close"; fi
+    xdotool windowactivate --sync "$window"; sleep 0.5
+}
+tools F12 "after dragging the window"
+click 600 500
+tools ctrl+shift+i "from the page"
+click 600 500
+tools F12 "a third time" stay
+xdotool windowactivate "$window" windowraise "$window" sleep 0.5 # They stay open, so closing has to cope with them.
+
 click $((WIDTH - 20)) 15
 for _ in $(seq 40); do kill -0 "$charlotte" 2>/dev/null || break; sleep 0.25; done
 if kill -0 "$charlotte" 2>/dev/null; then fail "the close button doesn't end it"; fi
