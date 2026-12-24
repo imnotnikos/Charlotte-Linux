@@ -124,7 +124,23 @@ pub fn show_in_folder(path: &Path) -> Result<()> {
     }
 }
 
-fn file_url(path: &Path) -> String {
+const ENTRY: &str = "charlotte.desktop";
+
+/// Whether links from other programs open in Charlotte.
+pub fn is_default() -> bool {
+    let answer = Command::new("xdg-settings").args(["get", "default-web-browser"]).stderr(Stdio::null()).output();
+    answer.is_ok_and(|answer| String::from_utf8_lossy(&answer.stdout).trim() == ENTRY)
+}
+
+pub fn make_default() -> crate::AnyResult {
+    let done = Command::new("xdg-settings").args(["set", "default-web-browser", ENTRY]).status();
+    if done.is_ok_and(|status| status.success()) && is_default() {
+        return Ok(());
+    }
+    Err("That didn't work. Choose Charlotte under Default Applications in your system's settings.".into())
+}
+
+pub fn file_url(path: &Path) -> String {
     let encode = |b: &u8| match b {
         b'/' | b'.' | b'-' | b'_' => char::from(*b).to_string(),
         b if b.is_ascii_alphanumeric() => char::from(*b).to_string(),

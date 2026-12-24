@@ -9,9 +9,9 @@ if [ "${1:-}" != inside ]; then
 fi
 # Fresh lists of our own, so nothing is downloaded.
 work=$(mktemp -d)
-export XDG_DATA_HOME="$work/data"
+export XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" # The second one is where the default browser is kept.
 filters=$XDG_DATA_HOME/charlotte/filters
-mkdir -p "$filters" "$work/site"
+mkdir -p "$filters" "$work/site" "$XDG_CONFIG_HOME"
 for list in easylist easyprivacy ublock-privacy ublock-unbreak ublock-quick-fixes phishing malware ublock-badware; do
     echo '! empty' > "$filters/$list.txt"
 done
@@ -126,6 +126,39 @@ tools() { # tools <keys>: opens the developer tools and closes them like a user.
 tools F12 "after dragging the window"
 click 600 500
 tools ctrl+shift+i "from the page"
+
+if [ -n "${CHARLOTTE:-}" ]; then # Only an installed one can be the default browser.
+    mkdir -p "$XDG_DATA_HOME/applications" # Another one is the default at first.
+    printf '[Desktop Entry]\nType=Application\nName=Other\nExec=/bin/true %%u\n' > "$XDG_DATA_HOME/applications/other.desktop"
+    printf '[Default Applications]\n%s=other.desktop\n' text/html > "$XDG_CONFIG_HOME/mimeapps.list"
+    printf '%s=other.desktop\n' x-scheme-handler/http x-scheme-handler/https >> "$XDG_CONFIG_HOME/mimeapps.list"
+    xdotool key ctrl+l sleep 0.3 type --delay 30 charlotte://settings/system
+    xdotool key Return
+    node -e '
+      const run = async (t, expression) => {
+        const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
+        ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { returnByValue: true, expression } }));
+        const said = await new Promise(r => ws.onmessage = e => r(JSON.parse(e.data).result?.result?.value)); ws.close(); return said;
+      };
+      const wait = async what => {
+        for (let i = 0; i < 60; i++) {
+          for (const t of (await (await fetch("http://127.0.0.1:9333/json/list")).json()).filter(t => t.webSocketDebuggerUrl))
+            if (await run(t, what)) return;
+          await new Promise(r => setTimeout(r, 250));
+        }
+        console.log("FAILED: " + what); process.exit(1);
+      };
+      await wait(`(b => b && !b.hidden && (b.click(), true))(document.getElementById("makeDefault"))`);
+      await wait(`document.getElementById("isDefault")?.textContent.includes("open in Charlotte")`);
+    ' --input-type=module || fail "it can't become the default browser"
+    [ "$(xdg-settings get default-web-browser)" = charlotte.desktop ] || fail "it isn't the default browser"
+    xdg-open http://a.example:8123/
+    # shortcut: "early" or "late" both count, because our scripts can miss the first page of a new tab. See docs/LINUX.md.
+    for _ in $(seq 60); do xdotool getwindowname "$window" | grep -q '^blocked .*stand-in - Charlotte$' && break; sleep 0.25; done
+    xdotool getwindowname "$window" | grep -q '^blocked .*stand-in - Charlotte$' || fail "a link from another program doesn't open"
+    [ "$(xdotool search --onlyvisible --name ' - Charlotte$' | wc -l)" = 1 ] || fail "a link opens another window"
+    echo "ok: becomes the default browser, and opens a link from another program as a tab"
+fi
 click 600 500
 tools F12 "a third time" stay
 xdotool windowactivate "$window" windowraise "$window" sleep 0.5 # They stay open, so closing has to cope with them.

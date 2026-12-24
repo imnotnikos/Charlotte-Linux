@@ -550,6 +550,15 @@ try {
   check('Inspect in the menu of a page opens the developer tools', await until(tools), await ask('titles'));
   check('and shows what was clicked', await until(async () => (await chosen())?.includes('id="p"'), 15000), await chosen());
   await send('new'); await sleep(500); check('the Home Tab has nothing to inspect', !(await (await click('more'), menu())).includes('Inspect page') || await ui.js(`[...document.querySelectorAll('.menu button.item')].find(b => b.textContent.includes('Inspect page')).disabled`)); await ui.js('closeMenu()'); await closed(); await send('close ' + await ui.js('state.active')); await sleep(500);
+  // --- links from other programs
+  const windows = async () => (await ask('titles')).titles.filter(t => t.endsWith(' - Charlotte')).length, count = await windows(), had = (await tabs()).length;
+  const link = async url => ask('again ' + (WINDOWS ? '--link ' : '') + url);
+  await link('http://localhost:8765/from-mail'); check('a link from another program opens in a tab here', await until(async () => (await tabs()).at(-1) === 'tab on|Page /from-mail') && (await tabs()).length === had + 1 && await windows() === count, [await tabs(), await ask('titles')]);
+  if (!WINDOWS) { // There, every window is a program of its own.
+    await ask('again --private'); const hidden = await until(async () => { for (const t of (await targets()).filter(t => t.title === 'Toolbar' && t.webSocketDebuggerUrl !== ui.ws.url)) { const p = new Page(t); if (await p.js(`typeof state !== 'undefined' && state.private`)) return p; } }, 15000);
+    check('starting it again for a private window opens one', !!hidden); await hidden?.js(`send('quit')`); await until(async () => await windows() === count);
+  }
+  await send('show settings/system'); check('Settings tells if Charlotte is the default browser', await until(async () => /another browser|in Charlotte/.test(await h(`document.getElementById('isDefault').textContent`))), await h(`document.getElementById('isDefault').textContent`));
   await send('quit'); await until(() => exited, 5000); check('history goes when Charlotte closes', !visits().length, visits());
   } else if (half === 1) {
   // --- design
@@ -573,6 +582,11 @@ try {
   // --- bookmarks
   const pressed = () => ui.js(`document.getElementById('star').getAttribute('aria-pressed')`);
   await click('star'); check('star saves', await until(async () => await pressed() === 'true'));
+  const film = () => ui.js(`(() => { const f = document.getElementById('crawl'), b = f?.getBoundingClientRect(), s = document.getElementById('star').getBoundingClientRect(); return f && { at: f.getAnimations()[0]?.currentTime / 1000, width: b.width, height: b.height, off: Math.abs(b.left + b.width / 2 - s.left - s.width / 2) + Math.abs(b.top - s.bottom), below: innerHeight - b.bottom }; })()`);
+  const crawl = await until(async () => { const f = await film(); return f?.at > 1.5 && f; }); check('a clip hangs from the star and plays', crawl && crawl.width > 50 && crawl.off < 2 && crawl.below >= -1, crawl || await film());
+  const alpha = await ui.js(`(async () => { const c = document.createElement('canvas'), x = c.getContext('2d'), f = new Image(); f.src = document.getElementById('crawl').style.backgroundImage.slice(5, -2); await f.decode(); c.width = f.width; c.height = f.height; x.drawImage(f, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; let clear = 0, solid = 0; for (let i = 3; i < d.length; i += 4) { clear += d[i] < 8; solid += d[i] > 200; } return [clear * 4 / d.length, solid * 4 / d.length]; })()`);
+  check('the page shows through around it', alpha?.[0] > .3 && alpha[1] > .01, alpha);
+  check('the clip goes away by itself', await until(async () => !await film(), 15000));
   const saved = file('bookmarks.json'), first = saved.data.items[0];
   check('bookmark file is versioned and complete', saved.version === 1 && first.title === 'Page /one' && first.url === 'http://localhost:8765/one' && first.added > 1.7e9 && first.icon.startsWith(ICON), saved);
   const icon1 = await ui.js(`document.querySelector('.tab img').src`);
@@ -682,6 +696,9 @@ try {
   console.log('INFO right after', await off()); check('blocking can be turned off for a site', await until(async () => await off() === '["block",true,"off","complete"]'), [await off(), await one.js('ran')]);
   await send('blocking'); check('and on again', await until(async () => String(await one.js('ran')) === '/x-fine.js' && await one.js('document.readyState') === 'complete'), await one.js('ran'));
 
+  // --- the clip lies over the page
+  await send('star'); await until(async () => (await film())?.at > .3); const spot = await ui.js(`(() => { const b = document.getElementById('crawl').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`), dpi = (await ask('info')).dpi;
+  await ask(`press ${spot.map(v => Math.round(v * dpi / 96)).join(' ')}`); check('it lies over the page, and a click ends it', await until(async () => !await film(), 1000));
   // --- restart for an engine update
   await ui.js('showUpdate()'); check('update button shows', await ui.js(`document.getElementById('update').checkVisibility()`));
   await send('new'); await send('go localhost:8765/three'); await until(async () => (await url()).endsWith('/three')); await send('select 1'); await sleep(300);

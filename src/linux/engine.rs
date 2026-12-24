@@ -119,6 +119,8 @@ thread_local! {
     static WAKE_AT: RefCell<HashMap<u32, Instant>> = RefCell::default();
 }
 static NEXT_WINDOW: AtomicI32 = AtomicI32::new(1);
+/// The switch that tells a running Charlotte what another one was started with.
+const ARGS: &str = "charlotte-args";
 /// Pages that exist. The program ends with the last one, as CEF asks for.
 static PAGES: AtomicUsize = AtomicUsize::new(0);
 
@@ -2099,11 +2101,23 @@ wrap_browser_process_handler! {
             command_line: Option<&mut CommandLine>,
             _current_directory: Option<&CefString>,
         ) -> std::os::raw::c_int {
-            let mut argv = CefStringList::new();
-            if let Some(line) = command_line {
-                line.argv(Some(&mut argv));
+            let sent = command_line.map(|line| CefString::from(&line.switch_value(Some(&ARGS.into()))).to_string());
+            let mut args: Vec<String> = sent.and_then(|sent| serde_json::from_str(&sent).ok()).unwrap_or_default();
+            args.retain(|arg| !arg.starts_with("--") || arg == PRIVATE);
+            // Links from other programs open in the newest window, if it isn't a private one.
+            let window = WINDOWS.with_borrow(|all| {
+                let mut open: Vec<_> = all.iter().filter_map(|(id, b)| Some((*id, b.as_ref()?))).collect();
+                open.retain(|(_, browser)| !browser.private);
+                open.into_iter().max_by_key(|(id, _)| *id).map(|(id, browser)| (id, browser.window.frame.clone()))
+            });
+            if let Some((id, frame)) = window.filter(|_| !args.is_empty() && args.iter().all(|arg| is_web(arg))) {
+                args.into_iter().for_each(|url| send(&Proxy(id), Msg::NewTab(url)));
+                if frame.is_minimized() == 1 {
+                    frame.restore();
+                }
+                frame.activate();
+                return 1;
             }
-            let args = argv.into_iter().skip(1).filter(|arg| !arg.starts_with("--") || arg == PRIVATE).collect();
             post_task(ThreadId::UI, Some(&mut OpenWindow::new(args)));
             1
         }
@@ -2118,6 +2132,9 @@ wrap_app! {
             // Every site in a process of its own, whatever the engine finds best for this computer.
             if let Some(line) = line.filter(|_| text(kind).is_empty()) {
                 line.append_switch(Some(&"site-per-process".into()));
+                // The engine drops what we were started with, but a Charlotte that already runs has to hear it.
+                let args: Vec<_> = std::env::args().skip(1).collect();
+                line.append_switch_with_value(Some(&ARGS.into()), Some(&json!(args).to_string().as_str().into()));
             }
         }
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {

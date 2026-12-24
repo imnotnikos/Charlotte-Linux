@@ -27,6 +27,8 @@ removes it. What you saved stays in `~/.local/share/charlotte`.
 - Requests of service workers aren't checked for ads.
 - An update waits for a click on its button. Charlotte can't tell when you are away.
 - The window can't be resized by its top edge.
+- On the first page of a new tab, the scripts that undo ads and tracking can start after the page's own. Blocked files and boxes
+  aren't affected, and the next pages are fine.
 
 ## Engine
 

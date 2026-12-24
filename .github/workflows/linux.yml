@@ -128,5 +128,5 @@ jobs:
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" node tests/many.mjs
         timeout-minutes: 4
       - if: startsWith(matrix.part, 'live')
-        run: part="${{ matrix.part }}" && node tests/live.mjs "${part#live }"
+        run: part="${{ matrix.part }}" && part="${part%% again*}" && node tests/live.mjs "${part#live }"
         timeout-minutes: 8

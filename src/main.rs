@@ -669,7 +669,7 @@ impl Browser {
             show = ids.get(active).copied();
         } else {
             for arg in args.iter().filter(|arg| *arg != PRIVATE) {
-                show = show.or(Some(self.add_tab(&to_url(arg))));
+                show = show.or(Some(self.add_tab(&start_url(arg))));
             }
         }
         let id = show.unwrap_or_else(|| self.add_tab("about:blank"));
@@ -1599,6 +1599,15 @@ impl Browser {
         let tab = self.active_tab();
         let page = tab.view.as_ref();
         match command {
+            "isDefault" | "makeDefault" => {
+                let (proxy, make) = (self.proxy.clone(), command == "makeDefault");
+                thread::spawn(move || {
+                    let done = if make { native::make_default() } else { Ok(()) };
+                    let trouble = done.err().map(|error| error.to_string());
+                    send(&proxy, Msg::Script(ui, format!("setDefault({}, {})", native::is_default(), json!(trouble))));
+                });
+                return Ok(());
+            }
             "ready" => {
                 if let Ui::Home(pane) = ui
                     && let Some(home) = self.homes.get_mut(pane)
@@ -1865,7 +1874,13 @@ impl Browser {
                     let title = if tab.title.is_empty() { url.clone() } else { tab.title.clone() };
                     let icon = tab.icon.clone();
                     let result = self.bookmarks.edit(|b| b.add(&title, &url, &icon));
-                    return self.saved(result);
+                    let play = result.is_ok() && !self.fullscreen; // The toolbar, which plays it, is hidden then.
+                    self.saved(result)?;
+                    if play {
+                        let clip = BASE64_STANDARD.encode(include_bytes!("crawl.webp"));
+                        self.run_script(Ui::Toolbar, &format!("crawl('data:image/webp;base64,{clip}')"))?;
+                    }
+                    return Ok(());
                 }
             }
             "removeBookmark" => {
@@ -2286,6 +2301,12 @@ fn save_wallpaper(path: &Path, image: &str) -> AnyResult {
         return Err("The wallpaper is too large.".into());
     }
     Ok(std::fs::write(path, BASE64_STANDARD.decode(data)?)?)
+}
+
+/// The address for what the program was started with.
+fn start_url(arg: &str) -> String {
+    let path = Path::new(arg);
+    if path.is_absolute() { native::file_url(path) } else { to_url(arg) }
 }
 
 fn focus_script(sites: &[String]) -> String {

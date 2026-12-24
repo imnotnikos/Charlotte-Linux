@@ -922,7 +922,14 @@ fn watch_memory(proxy: Proxy) {
 
 pub fn run() -> AnyResult {
     let data_dir = PathBuf::from(std::env::var("LOCALAPPDATA")?).join("Charlotte");
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == native::LINK) {
+        // All of it is the address, whatever it looks like.
+        args = vec![crate::start_url(&args.split_off(1).join(" "))];
+    }
+    if native::hand_over(&data_dir, &args) {
+        return Ok(());
+    }
     let private = args.first().is_some_and(|arg| arg == PRIVATE);
     let restarted = read_restarted(&data_dir, &args)?;
     let behind = restarted.as_ref().is_some_and(|s| s.behind);
@@ -941,6 +948,10 @@ pub fn run() -> AnyResult {
 
     let hwnd = HWND(window.hwnd() as _);
     native::extend_into_title_bar(hwnd)?;
+    if !private {
+        let links = proxy.clone();
+        native::take_addresses(hwnd, &data_dir, move |url| send(&links, Msg::NewTab(url)))?;
+    }
     let place = std::fs::read(data_dir.join(PLACE)).ok().and_then(|text| serde_json::from_slice(&text).ok());
     if let Some((area, maximized)) = place {
         native::set_place(hwnd, area, behind, minimized)?;
