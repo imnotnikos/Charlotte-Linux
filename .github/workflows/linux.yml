@@ -1,0 +1,132 @@
+# Builds and tests Charlotte on Linux. See docs/LINUX.md.
+name: Linux
+on:
+  push:
+    branches: [linux, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: linux
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-22.04 # The oldest one that the package is for.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: linux-22.04-${{ hashFiles('Cargo.lock') }}
+      - run: cargo build --release
+      - name: Pack the program with the engine's files
+        run: |
+          cd target/release
+          cp "$(find build -name CREDITS.html | head -1)" "$(find build -name cef_app.h | head -1)" . # The engine's licenses.
+          strip --strip-unneeded charlotte *.so*
+          tar --zstd -chf "$RUNNER_TEMP/charlotte.tar.zst" $(find . -maxdepth 1 -type f ! -name '*.d' ! -name '.*' -printf '%f ') locales
+          ls -la "$RUNNER_TEMP/charlotte.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: charlotte
+          path: ${{ runner.temp }}/charlotte.tar.zst
+          compression-level: 0
+          retention-days: 3
+  unit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: linux-unit-${{ hashFiles('Cargo.lock') }}
+      - run: cargo test
+  pack:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: charlotte
+      - run: |
+          mkdir -p target/release && tar --zstd -xf charlotte.tar.zst -C target/release
+          LEVEL=${{ github.ref_name == 'main' && 6 || 1 }} sh package.sh # Releases come from main.
+          sha256sum dist/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/*.deb
+          compression-level: 0
+          retention-days: 3
+  package:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 12
+    name: package on ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus xdotool openbox x11-utils desktop-file-utils
+          sudo apt-get install -y --no-install-recommends ./*.deb
+          echo 127.0.0.1 a.example b.example | sudo tee -a /etc/hosts
+          desktop-file-validate /usr/share/applications/charlotte.desktop
+          if ldd /usr/lib/charlotte/charlotte /usr/lib/charlotte/libcef.so | grep 'not found'; then exit 1; fi
+      - run: CHARLOTTE=/usr/bin/charlotte sh tests/linux-input.sh
+        timeout-minutes: 3
+      - name: Remove
+        run: |
+          sudo apt-get purge -y charlotte
+          if ls -d /usr/lib/charlotte /usr/bin/charlotte /etc/apparmor.d/charlotte 2>/dev/null; then exit 1; fi
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: # At the same time, each on a machine of its own.
+        part: [input, live 0, live 1, live 2, live 3, live 4, live 5, live 678, live 9a, live b, compare, compare sites, compare sites again, many, many again]
+    name: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: charlotte
+      - name: Install tools
+        run: |
+          mkdir -p target/release && tar --zstd -xf charlotte.tar.zst -C target/release
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth dbus xdotool openbox x11-utils
+          echo 127.0.0.1 a.example b.example plain.example evil.example sub.evil.example | sudo tee -a /etc/hosts
+      - name: Let Charlotte start its sandbox
+        run: |
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile charlotte %s flags=(unconfined) {\n  userns,\n}\n' \
+            "$PWD/target/release/charlotte" | sudo tee /etc/apparmor.d/charlotte
+          sudo apparmor_parser -r /etc/apparmor.d/charlotte
+      - if: matrix.part == 'input'
+        run: sh tests/linux-input.sh
+        timeout-minutes: 3
+      - if: startsWith(matrix.part, 'compare')
+        run: part="${{ matrix.part }}" && sh tests/compare.sh ${part#compare}
+      - if: startsWith(matrix.part, 'many')
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" node tests/many.mjs
+        timeout-minutes: 4
+      - if: startsWith(matrix.part, 'live')
+        run: part="${{ matrix.part }}" && node tests/live.mjs "${part#live }"
+        timeout-minutes: 8

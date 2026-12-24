@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Browser task manager</title>
+<style>
+  :root { color-scheme: light dark; --fg: light-dark(#272320, #e8eaed); --bar: light-dark(#fff, #2b2f36); --line: light-dark(#dcdcdc, #474c55); --accent: light-dark(#0b57d0, #8ab4f8); }
+  body { margin: 0; background: var(--bar); color: var(--fg); font: 13px "Segoe UI", system-ui, sans-serif; user-select: none; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { position: sticky; top: 0; background: var(--bar); font-weight: 600; }
+  th, td { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+  :is(th, td):first-child { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  :is(th, td):not(:first-child) { width: 90px; }
+  button { padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; font: inherit; }
+  button:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+  :focus-visible { outline: 2px solid var(--accent); }
+</style>
+<table>
+  <thead><tr><th scope="col">Task</th><th scope="col">Memory</th><th scope="col">Processor</th><th scope="col"><span hidden>End</span></th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+  const rows = new Map(), send = m => window.ipc.postMessage(m);
+  function show(tasks) {
+    const ids = new Set(tasks.map(task => task.id));
+    for (const [id, row] of rows) if (!ids.has(id)) { row.remove(); rows.delete(id); }
+    for (const { id, title, memory, cpu, end } of tasks) { // Rows stay where they are, so a click never hits another one.
+      if (!rows.has(id)) {
+        const row = document.createElement('tr');
+        for (let i = 0; i < 4; i++) row.append(document.createElement('td'));
+        if (end) {
+          const button = document.createElement('button');
+          button.textContent = 'End';
+          button.onclick = () => send('end ' + id);
+          row.cells[3].append(button);
+        }
+        rows.set(id, row);
+        document.getElementById('rows').append(row);
+      }
+      const [name, size, use, last] = rows.get(id).cells;
+      name.textContent = name.title = title;
+      size.textContent = memory < 0 ? '' : Math.round(memory / 1048576) + ' MB';
+      use.textContent = Number.isFinite(cpu) ? cpu.toFixed(1) + ' %' : '';
+      last.firstChild?.setAttribute('aria-label', 'End ' + title);
+    }
+  }
+  addEventListener('keydown', e => { if (e.key === 'Escape') send('close'); });
+  send('list');
+  setInterval(() => send('list'), 1500);
+</script>
+</html>
