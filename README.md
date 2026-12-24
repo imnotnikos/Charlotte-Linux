@@ -11,12 +11,12 @@ The Windows version is at [imnotnikos/Charlotte](https://github.com/imnotnikos/C
 
 For 64-bit Intel and AMD computers with **Ubuntu 22.04 or newer** or **Linux Mint 21 or newer**. It needs about 300 MB.
 
-1. Download `charlotte_0.1.0_amd64.deb` from the [releases](../../releases).
-2. Compare its checksum with the one in the release notes: `sha256sum charlotte_0.1.0_amd64.deb`
+1. Download `charlotte_0.1.1_amd64.deb` from the [releases](../../releases).
+2. Compare its checksum with the one in the release notes: `sha256sum charlotte_0.1.1_amd64.deb`
 3. Install it, from the folder it's in:
 
 ```sh
-sudo apt install ./charlotte_0.1.0_amd64.deb
+sudo apt install ./charlotte_0.1.1_amd64.deb
 ```
 
 Then start **Charlotte** from the menu, or run `charlotte`. To remove it, run `sudo apt remove charlotte`. What you saved stays in
@@ -98,7 +98,7 @@ cargo build --release --locked
 sh package.sh
 ```
 
-That makes `dist/charlotte_0.1.0_amd64.deb`. The same code also builds the Windows version.
+That makes `dist/charlotte_0.1.1_amd64.deb`. The same code also builds the Windows version.
 
 ## Documentation
 

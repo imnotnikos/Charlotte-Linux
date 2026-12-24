@@ -7,7 +7,7 @@ Mint, Wayland, a real screen and a real graphics card.
 ## Install
 
 ```sh
-sudo apt install ./charlotte_0.1.0_amd64.deb
+sudo apt install ./charlotte_0.1.1_amd64.deb
 ```
 
 That puts everything in `/usr/lib/charlotte`, adds Charlotte to the menu, and lets it start its sandbox. `sudo apt remove charlotte`
